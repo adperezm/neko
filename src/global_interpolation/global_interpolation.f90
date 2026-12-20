@@ -1333,7 +1333,10 @@ contains
     real(kind=rp), intent(inout), target :: field(this%nelv*this%Xh%lxyz)
     logical, intent(in) :: on_host
     type(c_ptr) :: interp_d
+    character(len=LOG_SIZE) :: log_buf
+    real(kind=dp) :: time_start
 
+    time_start = MPI_Wtime()
     if (.not. this%all_points_local) then
        call this%local_interp%evaluate(this%temp_local%x, &
             this%el_owner0_local, field, this%nelv, on_host)
@@ -1354,6 +1357,9 @@ contains
        call this%local_interp%evaluate(interp_values, this%el_owner0_local, &
             field, this%nelv, on_host)
     end if
+    write(log_buf, '(A,E15.7)') 'Global interpolation evaluate ' // &
+         'done, time (s):', MPI_Wtime() - time_start
+    call neko_log%message(log_buf)
 
   end subroutine global_interpolation_evaluate
 
