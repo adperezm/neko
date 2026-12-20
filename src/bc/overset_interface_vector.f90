@@ -116,23 +116,23 @@ module overset_interface_vector
      !> Skip donor interpolation on the first update after restoring history.
      logical :: restart_pending = .false.
 
-     !> Whether the net flux through the interface is corrected to a target.
+     !> Whether the net flux through the interface is corrected.
      logical :: flux_correction = .false.
-     !> Whether to log the flux correction at every update.
+     !> Whether to log the flux correction.
      logical :: flux_correction_log = .false.
-     !> Target net flux leaving the subdomain through the interface, used
-     !! when no inflow zones are given.
+     !> Target flux out of the subdomain, if no inflow zones are given.
      real(kind=rp) :: flux_target = 0.0_rp
-     !> Sum of `d . w` over the interface (the area of a flat interface).
+     !> Flux of the interface normal through the interface.
      real(kind=rp) :: flux_area = 0.0_rp
-     !> Labelled zones whose flux the interface balances (optional).
+     !> Zones whose flux the interface balances.
      integer, allocatable :: flux_inflow_zones(:)
-     !> Boundary data of the inflow zones, normals out of the fluid.
+     !> Boundary data of the inflow zones.
      type(boundary_data_t) :: flux_inflow_bd
-     !> Flux weights `w = n * area` at the interface dofs.
-     type(vector_t) :: flux_wx, flux_wy, flux_wz
-     !> Unit correction direction `d` at the interface dofs.
-     type(vector_t) :: flux_dx, flux_dy, flux_dz
+     !> Boundary data of the interface zones.
+     type(boundary_data_t) :: flux_interface_bd
+     !> Unit normal at the interface dofs, single valued at shared dofs.
+     type(vector_t) :: interface_normal_x, interface_normal_y
+     type(vector_t) :: interface_normal_z
 
      !> Function pointer to the user routine performing the update of the values
      !! of the boundary fields.
@@ -180,10 +180,7 @@ module overset_interface_vector
      !> Under-relax the new interface values with the previously applied ones.
      procedure, pass(this), private :: relax_interface_values_ => &
           relax_interface_values_
-     !> Read the `flux_correction` settings from the JSON object.
-     procedure, pass(this), private :: parse_flux_correction_ => &
-          parse_flux_correction_
-     !> Compute the flux weights, the correction direction and its area.
+     !> Build the interface normal and the boundary data for the fluxes.
      procedure, pass(this), private :: setup_flux_correction_ => &
           setup_flux_correction_
      !> Shift the interface values so that their flux equals the target.
@@ -201,7 +198,7 @@ contains
     type(coef_t), target, intent(in) :: coef
     type(json_file), intent(inout) ::json
     real(kind=rp) :: tol, pad, relaxation
-    logical :: log
+    logical :: log, has_zones, has_target
 
     !> Parse the interpolation settings
     call json_get_or_default(json, "interpolation.tolerance", &
@@ -220,9 +217,29 @@ contains
 
     call this%init_from_components(coef, tol, pad, log, relaxation)
 
-    !> Optional mass-flux correction, off unless the object is present
-    if (json%valid_path("flux_correction")) then
-       call this%parse_flux_correction_(json)
+    !> Parse the mass-flux correction, off by default
+    call json_get_or_default(json, "flux_correction.enabled", &
+         this%flux_correction, .false.)
+    if (this%flux_correction) then
+       has_zones = json%valid_path("flux_correction.inflow_zone_indices")
+       has_target = json%valid_path("flux_correction.target_flux")
+       if (has_zones .and. has_target) then
+          call neko_error("Overset flux correction: give either " // &
+               "inflow_zone_indices or target_flux, not both.")
+       end if
+       if (has_zones) then
+          call json_get_or_lookup(json, &
+               "flux_correction.inflow_zone_indices", this%flux_inflow_zones)
+          if (size(this%flux_inflow_zones) .eq. 0) then
+             call neko_error("Overset flux correction: " // &
+                  "inflow_zone_indices is empty.")
+          end if
+       else
+          call json_get_or_default(json, "flux_correction.target_flux", &
+               this%flux_target, 0.0_rp)
+       end if
+       call json_get_or_default(json, "flux_correction.log", &
+            this%flux_correction_log, .false.)
     end if
 
   end subroutine overset_interface_vector_init
@@ -329,12 +346,10 @@ contains
     call this%interface_dof_mask%free()
     call this%domain_element_mask%free()
 
-    call this%flux_wx%free()
-    call this%flux_wy%free()
-    call this%flux_wz%free()
-    call this%flux_dx%free()
-    call this%flux_dy%free()
-    call this%flux_dz%free()
+    call this%flux_interface_bd%free()
+    call this%interface_normal_x%free()
+    call this%interface_normal_y%free()
+    call this%interface_normal_z%free()
     call this%flux_inflow_bd%free()
     if (allocated(this%flux_inflow_zones)) deallocate(this%flux_inflow_zones)
 
@@ -687,10 +702,6 @@ contains
     ! timestep. Relax only subsequent Schwarz corrections at the same tstep.
     if (.not. new_tstep) call this%relax_interface_values_()
 
-    !> Correct the net flux of the values about to be applied. The lag
-    !! history above keeps the uncorrected interpolated values.
-    if (this%flux_correction) call this%apply_flux_correction_(u, v, w)
-
     !> Scatter them to the bc fields
     call vector_masked_scatter_copy(this%bc_u%field_bc%x(:,1,1,1), &
          this%u_interface, &
@@ -701,6 +712,9 @@ contains
     call vector_masked_scatter_copy(this%bc_w%field_bc%x(:,1,1,1), &
          this%w_interface, &
          this%interface_dof_mask, this%bc_w%dof%size())
+
+    !> Correct the net flux; the lag history keeps the uncorrected values
+    if (this%flux_correction) call this%apply_flux_correction_(u, v, w)
 
     call profiler_end_region('Overset vector update')
 
@@ -891,56 +905,15 @@ contains
 
   end subroutine setup_interpolator_
 
-  !> Read the `flux_correction` object of the boundary condition.
-  !! @details Keys: `enabled` (default false), `inflow_zone_indices` (the
-  !! interface balances the flux through these zones) or `target_flux` (net
-  !! flux leaving the subdomain through the interface, default 0), and `log`
-  !! (default false). Giving both `inflow_zone_indices` and `target_flux` is
-  !! an error.
-  !! @param[inout] json The JSON object configuring the boundary condition.
-  subroutine parse_flux_correction_(this, json)
-    class(overset_interface_vector_t), intent(inout) :: this
-    type(json_file), intent(inout) :: json
-    logical :: has_zones, has_target
-
-    call json_get_or_default(json, "flux_correction.enabled", &
-         this%flux_correction, .false.)
-    if (.not. this%flux_correction) return
-
-    has_zones = json%valid_path("flux_correction.inflow_zone_indices")
-    has_target = json%valid_path("flux_correction.target_flux")
-    if (has_zones .and. has_target) then
-       call neko_error("Overset flux correction: give either " // &
-            "inflow_zone_indices or target_flux, not both.")
-    end if
-
-    if (allocated(this%flux_inflow_zones)) deallocate(this%flux_inflow_zones)
-    if (has_zones) then
-       call json_get_or_lookup(json, "flux_correction.inflow_zone_indices", &
-            this%flux_inflow_zones)
-       if (size(this%flux_inflow_zones) .eq. 0) then
-          call neko_error("Overset flux correction: " // &
-               "inflow_zone_indices is empty.")
-       end if
-    else
-       call json_get_or_default(json, "flux_correction.target_flux", &
-            this%flux_target, 0.0_rp)
-    end if
-
-    call json_get_or_default(json, "flux_correction.log", &
-         this%flux_correction_log, .false.)
-
-  end subroutine parse_flux_correction_
-
   !> Set up the mass-flux correction.
-  !! @details The weights `w = sum over the marked facets of n * area` give
-  !! the discrete flux `Q(g) = sum g . w` of interface values `g`. The
-  !! direction `d` is `w` summed over shared dofs (gather-scatter) and
-  !! normalised, so that the correction is single valued. The scale is
-  !! `S = sum d . w`. Must be called after the masks are built.
+  !! @details Builds one unit normal per interface dof, along which the
+  !! values are shifted. Facets sharing a dof can have different normals
+  !! (edges, corners, curved interfaces), so they are summed weighted by
+  !! area, gather-scattered and normalised to keep the shift single valued.
   subroutine setup_flux_correction_(this)
     class(overset_interface_vector_t), target, intent(inout) :: this
-    type(field_t) :: fx, fy, fz
+    type(field_t), pointer :: temp1, temp2, temp3
+    integer :: temp_indices(3)
     integer, pointer :: msk(:)
     integer :: i, k, f, n, m
     integer :: idx(4)
@@ -949,7 +922,12 @@ contains
 
     call this%coef%require_facets('overset_interface_vector')
 
-    !> An inflow zone listed twice or shared with the interface is an error
+    if (.not. allocated(this%zone_indices)) then
+       call neko_error("Overset flux correction: the interface needs " // &
+            "its labelled zone indices.")
+    end if
+
+    !> Check the inflow zones
     if (allocated(this%flux_inflow_zones)) then
        do i = 1, size(this%flux_inflow_zones)
           k = this%flux_inflow_zones(i)
@@ -969,82 +947,78 @@ contains
     n = this%dof%size()
     m = this%interface_dof_mask%size()
 
-    call fx%init(this%dof, 'flux_corr_x')
-    call fy%init(this%dof, 'flux_corr_y')
-    call fz%init(this%dof, 'flux_corr_z')
+    !> Zeroed temporaries
+    call neko_scratch_registry%request_field(temp1, temp_indices(1), this%dof, &
+         .true.)
+    call neko_scratch_registry%request_field(temp2, temp_indices(2), this%dof, &
+         .true.)
+    call neko_scratch_registry%request_field(temp3, temp_indices(3), this%dof, &
+         .true.)
 
-    !> Accumulate n * area of every marked facet at its nodes (host)
+    !> Sum n * area of the marked facets at each dof
     do i = 1, this%facet_node_msk(0)
        k = this%facet_node_msk(i)
        f = this%facet(i)
        idx = nonlinear_index(k, this%Xh%lx, this%Xh%ly, this%Xh%lz)
        normal = this%coef%get_normal(idx(1), idx(2), idx(3), idx(4), f)
        area = this%coef%get_area(idx(1), idx(2), idx(3), idx(4), f)
-       fx%x(k,1,1,1) = fx%x(k,1,1,1) + normal(1) * area
-       fy%x(k,1,1,1) = fy%x(k,1,1,1) + normal(2) * area
-       fz%x(k,1,1,1) = fz%x(k,1,1,1) + normal(3) * area
+       temp1%x(k,1,1,1) = temp1%x(k,1,1,1) + normal(1) * area
+       temp2%x(k,1,1,1) = temp2%x(k,1,1,1) + normal(2) * area
+       temp3%x(k,1,1,1) = temp3%x(k,1,1,1) + normal(3) * area
     end do
 
-    call this%flux_wx%init(m, 'flux_wx')
-    call this%flux_wy%init(m, 'flux_wy')
-    call this%flux_wz%init(m, 'flux_wz')
-    call this%flux_dx%init(m, 'flux_dx')
-    call this%flux_dy%init(m, 'flux_dy')
-    call this%flux_dz%init(m, 'flux_dz')
+    !> Sum over shared dofs
+    call temp1%copy_from(HOST_TO_DEVICE, sync = .false.)
+    call temp2%copy_from(HOST_TO_DEVICE, sync = .false.)
+    call temp3%copy_from(HOST_TO_DEVICE, sync = .true.)
+    call this%coef%gs_h%op(temp1, GS_OP_ADD)
+    call this%coef%gs_h%op(temp2, GS_OP_ADD)
+    call this%coef%gs_h%op(temp3, GS_OP_ADD)
+    call temp1%copy_from(DEVICE_TO_HOST, sync = .false.)
+    call temp2%copy_from(DEVICE_TO_HOST, sync = .false.)
+    call temp3%copy_from(DEVICE_TO_HOST, sync = .true.)
 
-    !> Weights at the interface dofs, before the gather-scatter
+    call this%interface_normal_x%init(m, 'interface_normal_x')
+    call this%interface_normal_y%init(m, 'interface_normal_y')
+    call this%interface_normal_z%init(m, 'interface_normal_z')
+
+    !> Normalise
     if (m .gt. 0) then
        msk => this%interface_dof_mask%get()
-       call masked_gather_copy(this%flux_wx%x, fx%x, msk, n, m)
-       call masked_gather_copy(this%flux_wy%x, fy%x, msk, n, m)
-       call masked_gather_copy(this%flux_wz%x, fz%x, msk, n, m)
-    end if
-
-    !> Sum the weights over shared dofs (elements, ranks, periodic faces)
-    call fx%copy_from(HOST_TO_DEVICE, sync = .false.)
-    call fy%copy_from(HOST_TO_DEVICE, sync = .false.)
-    call fz%copy_from(HOST_TO_DEVICE, sync = .true.)
-    call this%coef%gs_h%op(fx, GS_OP_ADD)
-    call this%coef%gs_h%op(fy, GS_OP_ADD)
-    call this%coef%gs_h%op(fz, GS_OP_ADD)
-    call fx%copy_from(DEVICE_TO_HOST, sync = .false.)
-    call fy%copy_from(DEVICE_TO_HOST, sync = .false.)
-    call fz%copy_from(DEVICE_TO_HOST, sync = .true.)
-
-    !> Unit direction where the summed weight is non-zero, zero elsewhere
-    if (m .gt. 0) then
        do i = 1, m
           k = msk(i)
-          nrm = sqrt(fx%x(k,1,1,1)**2 + fy%x(k,1,1,1)**2 + &
-               fz%x(k,1,1,1)**2)
+          nrm = sqrt(temp1%x(k,1,1,1)**2 + temp2%x(k,1,1,1)**2 + &
+               temp3%x(k,1,1,1)**2)
           if (nrm .gt. 0.0_rp) then
-             this%flux_dx%x(i) = fx%x(k,1,1,1) / nrm
-             this%flux_dy%x(i) = fy%x(k,1,1,1) / nrm
-             this%flux_dz%x(i) = fz%x(k,1,1,1) / nrm
+             temp1%x(k,1,1,1) = temp1%x(k,1,1,1) / nrm
+             temp2%x(k,1,1,1) = temp2%x(k,1,1,1) / nrm
+             temp3%x(k,1,1,1) = temp3%x(k,1,1,1) / nrm
           end if
        end do
+       call masked_gather_copy(this%interface_normal_x%x, temp1%x, msk, n, m)
+       call masked_gather_copy(this%interface_normal_y%x, temp2%x, msk, n, m)
+       call masked_gather_copy(this%interface_normal_z%x, temp3%x, msk, n, m)
     end if
 
-    call fx%free()
-    call fy%free()
-    call fz%free()
+    call temp1%copy_from(HOST_TO_DEVICE, sync = .false.)
+    call temp2%copy_from(HOST_TO_DEVICE, sync = .false.)
+    call temp3%copy_from(HOST_TO_DEVICE, sync = .false.)
+    call this%interface_normal_x%copy_from(HOST_TO_DEVICE, sync = .false.)
+    call this%interface_normal_y%copy_from(HOST_TO_DEVICE, sync = .false.)
+    call this%interface_normal_z%copy_from(HOST_TO_DEVICE, sync = .true.)
 
-    call this%flux_wx%copy_from(HOST_TO_DEVICE, sync = .false.)
-    call this%flux_wy%copy_from(HOST_TO_DEVICE, sync = .false.)
-    call this%flux_wz%copy_from(HOST_TO_DEVICE, sync = .false.)
-    call this%flux_dx%copy_from(HOST_TO_DEVICE, sync = .false.)
-    call this%flux_dy%copy_from(HOST_TO_DEVICE, sync = .false.)
-    call this%flux_dz%copy_from(HOST_TO_DEVICE, sync = .true.)
+    !> Normals out of the fluid, as in coef
+    call this%flux_interface_bd%init(this%coef, this%zone_indices, &
+         outward_normals = .false.)
+    this%flux_area = this%flux_interface_bd%flux(temp1, temp2, temp3)
 
-    this%flux_area = vector_glsc2(this%flux_dx, this%flux_wx) + &
-         vector_glsc2(this%flux_dy, this%flux_wy) + &
-         vector_glsc2(this%flux_dz, this%flux_wz)
+    call neko_scratch_registry%relinquish(temp_indices)
+
     if (this%flux_area .le. 0.0_rp) then
        call neko_error("Overset flux correction: the interface has no " // &
             "positive area.")
     end if
 
-    !> Keep the coef convention for the inflow normals (out of the fluid)
     if (allocated(this%flux_inflow_zones)) then
        call this%flux_inflow_bd%init(this%coef, this%flux_inflow_zones, &
             outward_normals = .false.)
@@ -1058,10 +1032,9 @@ contains
 
   end subroutine setup_flux_correction_
 
-  !> Correct the interface values so that their net flux equals the target.
-  !! @details `g = g + gamma * d` with `gamma = (Q_target - Q(g)) / S`, so
-  !! that `Q(g) = Q_target` afterwards. `Q_target` is minus the flux through
-  !! the inflow zones, if given, or the fixed target flux.
+  !> Shift the interface values along the normal to match the target flux.
+  !! @details `gamma = (Q_target - Q) / flux_area`, with `Q` measured from
+  !! the bc fields, which then receive the corrected values.
   !! @param u The x-velocity in the registry.
   !! @param v The y-velocity in the registry.
   !! @param w The z-velocity in the registry.
@@ -1071,9 +1044,8 @@ contains
     real(kind=rp) :: q, q_target, shift
     character(len=256) :: log_buf
 
-    q = vector_glsc2(this%u_interface, this%flux_wx) + &
-         vector_glsc2(this%v_interface, this%flux_wy) + &
-         vector_glsc2(this%w_interface, this%flux_wz)
+    q = this%flux_interface_bd%flux(this%bc_u%field_bc, &
+         this%bc_v%field_bc, this%bc_w%field_bc)
 
     if (allocated(this%flux_inflow_zones)) then
        q_target = -this%flux_inflow_bd%flux(u, v, w)
@@ -1083,9 +1055,20 @@ contains
 
     shift = (q_target - q) / this%flux_area
 
-    call vector_add2s2(this%u_interface, this%flux_dx, shift)
-    call vector_add2s2(this%v_interface, this%flux_dy, shift)
-    call vector_add2s2(this%w_interface, this%flux_dz, shift)
+    call vector_add2s2(this%u_interface, this%interface_normal_x, shift)
+    call vector_add2s2(this%v_interface, this%interface_normal_y, shift)
+    call vector_add2s2(this%w_interface, this%interface_normal_z, shift)
+
+    !> Scatter the corrected values to the bc fields
+    call vector_masked_scatter_copy(this%bc_u%field_bc%x(:,1,1,1), &
+         this%u_interface, &
+         this%interface_dof_mask, this%bc_u%dof%size())
+    call vector_masked_scatter_copy(this%bc_v%field_bc%x(:,1,1,1), &
+         this%v_interface, &
+         this%interface_dof_mask, this%bc_v%dof%size())
+    call vector_masked_scatter_copy(this%bc_w%field_bc%x(:,1,1,1), &
+         this%w_interface, &
+         this%interface_dof_mask, this%bc_w%dof%size())
 
     if (this%flux_correction_log) then
        write(log_buf, '(A,E15.7,A,E15.7,A,E15.7)') &
