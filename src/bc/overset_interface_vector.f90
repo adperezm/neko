@@ -942,9 +942,9 @@ contains
     class(overset_interface_vector_t), target, intent(inout) :: this
     type(field_t) :: fx, fy, fz
     integer, pointer :: msk(:)
-    integer :: i, k, f, e, a, b, n, m
+    integer :: i, k, f, n, m
     integer :: idx(4)
-    real(kind=rp) :: nrm
+    real(kind=rp) :: nrm, area, normal(3)
     character(len=256) :: log_buf
 
     call this%coef%require_facets('overset_interface_vector')
@@ -978,24 +978,11 @@ contains
        k = this%facet_node_msk(i)
        f = this%facet(i)
        idx = nonlinear_index(k, this%Xh%lx, this%Xh%ly, this%Xh%lz)
-       select case (f)
-       case (1, 2)
-          a = idx(2)
-          b = idx(3)
-       case (3, 4)
-          a = idx(1)
-          b = idx(3)
-       case default
-          a = idx(1)
-          b = idx(2)
-       end select
-       e = idx(4)
-       fx%x(k,1,1,1) = fx%x(k,1,1,1) + &
-            this%coef%nx(a, b, f, e) * this%coef%area(a, b, f, e)
-       fy%x(k,1,1,1) = fy%x(k,1,1,1) + &
-            this%coef%ny(a, b, f, e) * this%coef%area(a, b, f, e)
-       fz%x(k,1,1,1) = fz%x(k,1,1,1) + &
-            this%coef%nz(a, b, f, e) * this%coef%area(a, b, f, e)
+       normal = this%coef%get_normal(idx(1), idx(2), idx(3), idx(4), f)
+       area = this%coef%get_area(idx(1), idx(2), idx(3), idx(4), f)
+       fx%x(k,1,1,1) = fx%x(k,1,1,1) + normal(1) * area
+       fy%x(k,1,1,1) = fy%x(k,1,1,1) + normal(2) * area
+       fz%x(k,1,1,1) = fz%x(k,1,1,1) + normal(3) * area
     end do
 
     call this%flux_wx%init(m, 'flux_wx')
