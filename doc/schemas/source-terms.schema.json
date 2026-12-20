@@ -207,7 +207,7 @@
           "$ref": "urn:neko:schema:common#/$defs/nonNegativeNumberOrRef"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": true
     },
     "scalarFieldSourceTerm": {
       "type": "object",
@@ -220,6 +220,9 @@
           "const": "field"
         },
         "field_names": {
+          "$ref": "#/$defs/scalarFieldNames"
+        },
+        "implicit_coefficient_field_names": {
           "$ref": "#/$defs/scalarFieldNames"
         },
         "start_time": {

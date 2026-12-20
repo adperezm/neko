@@ -99,8 +99,10 @@ __kernel void entropy_visc_apply_element_max_kernel(__global real * __restrict__
   sdata[tid] = max_val;
   barrier(CLK_LOCAL_MEM_FENCE);
 
-  for (int s = local_size / 2; s > 0; s >>= 1) {
-    if (tid < s) {
+  int s = 1;
+  while (s < local_size) s <<= 1;
+  for (s >>= 1; s > 0; s >>= 1) {
+    if (tid < s && tid + s < local_size) {
       sdata[tid] = fmax(sdata[tid], sdata[tid + s]);
     }
     barrier(CLK_LOCAL_MEM_FENCE);
@@ -128,20 +130,5 @@ __kernel void entropy_visc_clamp_to_low_order_kernel(__global real * __restrict_
   for (int i = idx; i < n; i += str) {
     real low_order_visc = c_avisc_low * h[i] * max_wave_speed[i];
     reg_coeff[i] = fmin(reg_coeff[i], low_order_visc);
-  }
-}
-
-/**
- * Kernel for dividing by multiplicity (smoothing)
- */
-__kernel void entropy_visc_smooth_divide_kernel(__global real * __restrict__ reg_coeff,
-                                                __global const real * __restrict__ temp_field,
-                                                __global const real * __restrict__ mult_field,
-                                                const int n) {
-  const int idx = get_global_id(0);
-  const int str = get_global_size(0);
-
-  for (int i = idx; i < n; i += str) {
-    reg_coeff[i] = temp_field[i] / mult_field[i];
   }
 }

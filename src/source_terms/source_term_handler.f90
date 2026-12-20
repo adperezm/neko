@@ -48,6 +48,7 @@ module source_term_handler
   use device_math, only : device_col2
   use time_state, only : time_state_t
   use scratch_registry, only : neko_scratch_registry
+  use utils, only : neko_error
   implicit none
   private
 
@@ -73,8 +74,13 @@ module source_term_handler
      !> The name of the scheme that owns this source term handler.
      character(len=:), allocatable :: scheme_name
      !> Number of source terms that are not extrapolated in time, counted
-     !! when the terms are added.
+     !! when terms are added or removed.
      integer :: n_unextrapolated = 0
+     !> Number of source terms with an implicitly treated part, counted
+     !! when the terms are added.
+     integer :: n_implicit = 0
+     !> Whether the owning scheme can treat source terms implicitly.
+     logical :: supports_implicit = .false.
 
    contains
      !> Constructor.
@@ -83,11 +89,17 @@ module source_term_handler
      procedure, pass(this) :: free => source_term_handler_free
      !> Add source terms to the right-hand side fields.
      procedure, pass(this) :: compute => source_term_handler_compute
+     !> Sum the coefficients of the implicitly treated source parts.
+     procedure, pass(this) :: compute_implicit_coefficient => &
+          source_term_handler_compute_implicit_coefficient
      !> Generic interface to add a source term to the list.
      generic :: add => add_source_term, add_json_source_terms
      !> Append a new source term to the source_terms array.
      procedure, pass(this) :: add_source_term => &
           source_term_handler_add_source_term
+     !> Remove a source term from the source_terms array.
+     procedure, pass(this) :: remove_source_term => &
+          source_term_handler_remove_source_term
      !> Read from the json file and initialize the source terms.
      procedure, pass(this) :: add_json_source_terms => &
           source_term_handler_add_json_source_terms
@@ -144,6 +156,8 @@ contains
        deallocate(this%source_terms)
     end if
     this%n_unextrapolated = 0
+    this%n_implicit = 0
+    this%supports_implicit = .false.
 
     nullify(this%coef)
     nullify(this%user)
@@ -232,6 +246,55 @@ contains
 
   end subroutine source_term_handler_compute
 
+  !> Sum the coefficients of the implicitly treated source parts.
+  !! @details A source term with an implicitly treated part contributes
+  !! \f$ a_i u_i \f$ to the equation for each component \f$ u_i \f$ of the
+  !! unknown. The coefficients \f$ a_i \f$ of all such terms are summed into
+  !! `a`, which the scheme then moves to the left-hand side.
+  !! @param time The time state.
+  !! @param a The summed coefficients, one for each component of the unknown.
+  subroutine source_term_handler_compute_implicit_coefficient(this, time, a)
+    class(source_term_handler_t), intent(inout) :: this
+    type(time_state_t), intent(in) :: time
+    type(field_list_t), intent(inout) :: a
+    integer :: i
+
+    do i = 1, a%size()
+       call field_rzero(a%get(i))
+    end do
+
+    if (.not. allocated(this%source_terms)) return
+
+    do i = 1, size(this%source_terms)
+       if (.not. this%source_terms(i)%source_term%has_implicit_coefficient) &
+            cycle
+       call this%source_terms(i)%source_term%compute_implicit_coefficient( &
+            a, time)
+    end do
+
+  end subroutine source_term_handler_compute_implicit_coefficient
+
+  !> Count the source terms with an implicitly treated part.
+  subroutine source_term_handler_count_implicit(this)
+    class(source_term_handler_t), intent(inout) :: this
+    integer :: i
+
+    this%n_implicit = 0
+    if (.not. allocated(this%source_terms)) return
+
+    do i = 1, size(this%source_terms)
+       if (this%source_terms(i)%source_term%has_implicit_coefficient) then
+          this%n_implicit = this%n_implicit + 1
+       end if
+    end do
+
+    if (this%n_implicit .gt. 0 .and. .not. this%supports_implicit) then
+       call neko_error("Source terms with an implicitly treated part are " // &
+            "not supported by " // trim(this%scheme_name))
+    end if
+
+  end subroutine source_term_handler_count_implicit
+
   !> Count the source terms that are not extrapolated in time.
   subroutine source_term_handler_count_unextrapolated(this)
     class(source_term_handler_t), intent(inout) :: this
@@ -303,6 +366,7 @@ contains
        end do
 
        call source_term_handler_count_unextrapolated(this)
+       call source_term_handler_count_implicit(this)
     end if
 
   end subroutine source_term_handler_add_json_source_terms
@@ -335,6 +399,54 @@ contains
     this%source_terms(n_sources + 1)%source_term = source_term
 
     call source_term_handler_count_unextrapolated(this)
+    call source_term_handler_count_implicit(this)
 
   end subroutine source_term_handler_add_source_term
+
+  !> Remove a source term from the list. The term is freed, and the others
+  !! are kept in their order. Pointers to the kept terms stay associated
+  !! with them only if the caller's handler is a target, or is reached
+  !! through a pointer. The caller must nullify its own pointer to the
+  !! removed term, as the argument is intent(in) and cannot be nullified
+  !! here.
+  !! @param this The source term handler.
+  !! @param source_term The term to remove, as held by the handler. Nothing
+  !! is removed if the handler holds no such term.
+  subroutine source_term_handler_remove_source_term(this, source_term)
+    class(source_term_handler_t), target, intent(inout) :: this
+    class(source_term_t), pointer, intent(in) :: source_term
+    class(source_term_wrapper_t), allocatable, target :: kept(:)
+    integer :: i, i_term, n
+
+    if (.not. allocated(this%source_terms)) return
+
+    ! Found before anything is freed, as the pointer to the term may not be
+    ! compared once the term is freed.
+    i_term = 0
+    do i = 1, size(this%source_terms)
+       if (associated(source_term, this%source_terms(i)%source_term)) then
+          i_term = i
+          exit
+       end if
+    end do
+    if (i_term .eq. 0) return
+
+    ! The kept terms are moved into a target, so that pointers to them stay
+    ! associated with them.
+    allocate(kept(size(this%source_terms) - 1))
+    n = 0
+    do i = 1, size(this%source_terms)
+       if (i .eq. i_term) then
+          call this%source_terms(i)%free()
+       else
+          n = n + 1
+          call move_alloc(this%source_terms(i)%source_term, &
+               kept(n)%source_term)
+       end if
+    end do
+    call move_alloc(kept, this%source_terms)
+
+    call source_term_handler_count_unextrapolated(this)
+
+  end subroutine source_term_handler_remove_source_term
 end module source_term_handler

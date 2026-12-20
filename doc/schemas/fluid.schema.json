@@ -46,7 +46,7 @@
               "const": "user"
             }
           },
-          "additionalProperties": false
+          "additionalProperties": true
         },
         {
           "type": "object",
@@ -497,11 +497,7 @@
       "properties": {
         "variable_material_properties": false,
         "scheme": {
-          "type": "string",
-          "enum": [
-            "pnpn",
-            "compressible"
-          ]
+          "$ref": "urn:neko:schema:common#/$defs/nonEmptyString"
         },
         "name": {
           "$ref": "urn:neko:schema:common#/$defs/nonEmptyString"
@@ -514,6 +510,10 @@
         },
         "mu": {
           "$ref": "urn:neko:schema:common#/$defs/nonNegativeNumberOrRef"
+        },
+        "material_properties_variation": {
+          "type": "string",
+          "enum": ["constant", "time_dependent", "field"]
         },
         "kappa": {
           "$ref": "urn:neko:schema:common#/$defs/nonNegativeNumberOrRef"
@@ -593,7 +593,10 @@
         "output_subdivide": {
           "type": "boolean"
         },
-        "wall_zone_indices": {
+        "flat_wall_indices": {
+          "$ref": "urn:neko:schema:common#/$defs/integerArrayOrRef"
+        },
+        "curved_wall_indices": {
           "$ref": "urn:neko:schema:common#/$defs/integerArrayOrRef"
         },
         "ale": {

@@ -13,6 +13,7 @@ test-suite.log
 !device_math/device_math_test
 !gather_scatter/gather_scatter_test
 !jobctrl/jobctrl_test
+!log/log_test
 !bc/bc_test
 !bc_projector/bc_projector_test
 !crystal_router/crystal_router_test
@@ -70,6 +71,7 @@ mesh/mesh_suite
 gather_scatter/gather_scatter_suite
 ax/ax_test
 jobctrl/jobctrl_suite
+log/log_suite
 scratch_registry/scratch_registry_test
 fast3d/fast3d_test
 time_scheme/time_scheme_test
@@ -83,6 +85,8 @@ expression/expression_test
 point_interpolation/point_interpolation_suite
 **/test_write_*.vtkhdf
 **/test_write_*.data/*.h5
+**/test_read_*.vtkhdf
+**/test_read_*.data/*.h5
 restart_consistency/restart_consistency_suite
 restart_consistency_hdf5/restart_consistency_hdf5_suite
 **/restart_consistency*.nmsh
@@ -95,3 +99,5 @@ checkpoint_payload/checkpoint_payload_test
 wall_sampling/wall_sampling_suite
 crystal_router/crystal_router_suite
 geo_compression/geo_compression_suite
+reichardt/reichardt_test
+source_term_handler/source_term_handler_test

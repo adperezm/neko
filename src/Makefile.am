@@ -34,6 +34,7 @@ neko_fortran_SOURCES = \
 	common/mask.f90\
 	common/expression.f90\
 	common/system.f90\
+	common/procctrl.f90\
 	common/runtime_statistics.f90\
 	common/user_access_singleton.f90\
 	data_types/host_array.f90\
@@ -49,6 +50,7 @@ neko_fortran_SOURCES = \
 	sem/map_1d.f90\
 	sem/map_2d.f90\
 	sem/dofmap.f90\
+	sem/metric_diagnostics.f90\
 	sem/coef.f90\
 	sem/cpr.f90\
 	common/time_interpolator.f90\
@@ -293,6 +295,7 @@ neko_fortran_SOURCES = \
 	fluid/stress_formulation/pnpn_res_stress_fctry.f90\
 	fluid/stress_formulation/bcknd/cpu/pnpn_res_stress_cpu.f90\
 	fluid/stress_formulation/bcknd/device/pnpn_res_stress_device.F90\
+	fluid/material_property.f90\
 	fluid/fluid_scheme_base.f90\
 	fluid/fluid_scheme_incompressible.f90\
 	fluid/fluid_scheme_compressible.f90\
@@ -335,6 +338,8 @@ neko_fortran_SOURCES = \
 	math/bcknd/cpu/ax_helm_cpu.f90\
 	math/bcknd/cpu/ax_helm_svv_one_sided_cpu.f90\
 	math/bcknd/cpu/ax_helm_svv_one_sided_full_cpu.f90\
+	math/bcknd/cpu/ax_helm_svv_factorized_cpu.f90\
+	math/bcknd/cpu/ax_helm_svv_factorized_full_cpu.f90\
 	math/bcknd/cpu/ax_helm_vector_cpu.f90\
 	math/bcknd/cpu/ax_helm_full_cpu.f90\
 	math/bcknd/cpu/ax_helm_compr_cpu.f90\
@@ -345,6 +350,8 @@ neko_fortran_SOURCES = \
 	math/bcknd/device/ax_helm_device.F90\
 	math/bcknd/device/ax_helm_svv_one_sided_device.F90\
 	math/bcknd/device/ax_helm_svv_one_sided_full_device.F90\
+	math/bcknd/device/ax_helm_svv_factorized_device.F90\
+	math/bcknd/device/ax_helm_svv_factorized_full_device.F90\
 	math/bcknd/device/ax_helm_full_device.F90\
 	math/bcknd/device/ax_helm_compr_device.F90\
 	common/projection.f90\
@@ -364,6 +371,7 @@ neko_fortran_SOURCES = \
 	device/metal_intf.F90\
 	device/device.F90\
 	math/field_math.f90\
+	math/field_mathops.f90\
 	math/bcknd/device/device_math.F90\
 	math/bcknd/device/hip/hip_math.f90\
 	math/bcknd/device/cuda/cuda_math.f90\
@@ -403,14 +411,17 @@ neko_fortran_SOURCES = \
 	simulation_components/lambda2.f90\
 	lpt/bcknd/cpu/lpt_periodic_bc_cpu.f90\
 	lpt/bcknd/cpu/lpt_wall_collision_cpu.f90\
+	lpt/bcknd/cpu/lpt_flat_wall_collision_cpu.f90\
 	lpt/bcknd/device/lpt_periodic_bc_device.F90\
 	lpt/bcknd/device/lpt_wall_collision_device.F90\
+	lpt/bcknd/device/lpt_flat_wall_collision_device.F90\
 	lpt/lpt_periodic_bc.f90\
 	lpt/lpt_output.f90\
 	lpt/lpt.f90\
 	simulation_components/lpt_simcomp.f90\
 	lpt/lpt_migration.f90\
 	lpt/lpt_wall_collision.f90\
+	lpt/lpt_wall_geometry.f90\
 	simulation_components/curl_simcomp.f90\
 	simulation_components/divergence_simcomp.f90\
 	simulation_components/weak_gradient_simcomp.f90\
@@ -491,8 +502,11 @@ neko_fortran_SOURCES = \
 	wall_models/bcknd/device/wall_model_device.F90\
 	wall_models/spalding.f90\
 	wall_models/cai_sagaut_model_ii.f90\
+	wall_models/reichardt.f90\
 	wall_models/bcknd/cpu/spalding_cpu.f90\
 	wall_models/bcknd/cpu/cai_sagaut_model_ii_cpu.f90\
+	wall_models/bcknd/cpu/reichardt_cpu.f90\
+	wall_models/bcknd/device/reichardt_device.F90\
 	wall_models/bcknd/device/spalding_device.F90\
 	wall_models/bcknd/device/cai_sagaut_model_ii_device.F90\
 	wall_models/rough_log_law.f90\
@@ -520,6 +534,7 @@ neko_c_SOURCES = \
 	comm/comm_nccl.c\
 	common/sighdl.c\
 	common/cpuid.c\
+	common/prctl.c\
 	gs/bcknd/device/device_mpi.c\
 	gs/bcknd/device/device_nccl.c\
 	math/bcknd/device/device_mpi_reduce.c\
@@ -564,6 +579,8 @@ libneko_la_SOURCES += \
 	math/bcknd/device/hip/ax_helm_compr.hip\
 	math/bcknd/device/hip/ax_helm_svv_one_sided.hip\
 	math/bcknd/device/hip/ax_helm_svv_one_sided_full.hip\
+	math/bcknd/device/hip/ax_helm_svv_factorized.hip\
+	math/bcknd/device/hip/ax_helm_svv_factorized_full.hip\
 	math/bcknd/device/hip/ax_helm_full.hip\
 	krylov/bcknd/device/hip/bicgstab_aux.hip\
 	krylov/bcknd/device/hip/pc_jacobi.hip\
@@ -596,6 +613,7 @@ libneko_la_SOURCES += \
 	filter/bcknd/device/hip/mappings.hip\
 	lpt/bcknd/device/hip/lpt_periodic_bc.hip\
 	lpt/bcknd/device/hip/lpt_wall_collision.hip\
+	lpt/bcknd/device/hip/lpt_flat_wall_collision.hip\
 	source_terms/bcknd/device/hip/gradient_jump_penalty.hip\
 	les/bcknd/device/hip/sigma_nut.hip\
 	les/bcknd/device/hip/vreman_nut.hip\
@@ -605,6 +623,7 @@ libneko_la_SOURCES += \
 	les/bcknd/device/hip/deardorff_nut.hip\
 	wall_models/bcknd/device/hip/wall_model.hip\
 	wall_models/bcknd/device/hip/spalding.hip\
+	wall_models/bcknd/device/hip/reichardt.hip\
 	wall_models/bcknd/device/hip/cai_sagaut_model_ii.hip\
 	wall_models/bcknd/device/hip/rough_log_law.hip\
 	wall_models/bcknd/device/hip/most.hip\
@@ -639,6 +658,8 @@ libneko_la_SOURCES += \
 	math/bcknd/device/cuda/ax_helm_compr.cu\
 	math/bcknd/device/cuda/ax_helm_svv_one_sided.cu\
 	math/bcknd/device/cuda/ax_helm_svv_one_sided_full.cu\
+	math/bcknd/device/cuda/ax_helm_svv_factorized.cu\
+	math/bcknd/device/cuda/ax_helm_svv_factorized_full.cu\
 	math/bcknd/device/cuda/ax_helm_full.cu\
 	krylov/bcknd/device/cuda/bicgstab_aux.cu\
 	krylov/bcknd/device/cuda/pc_jacobi.cu\
@@ -671,6 +692,7 @@ libneko_la_SOURCES += \
 	filter/bcknd/device/cuda/mappings.cu\
 	lpt/bcknd/device/cuda/lpt_periodic_bc.cu\
 	lpt/bcknd/device/cuda/lpt_wall_collision.cu\
+	lpt/bcknd/device/cuda/lpt_flat_wall_collision.cu\
 	source_terms/bcknd/device/cuda/gradient_jump_penalty.cu\
 	les/bcknd/device/cuda/sigma_nut.cu\
 	les/bcknd/device/cuda/vreman_nut.cu\
@@ -681,6 +703,7 @@ libneko_la_SOURCES += \
 	comm/bcknd/device/cuda/comm_nvshmem.cu\
 	wall_models/bcknd/device/cuda/wall_model.cu\
 	wall_models/bcknd/device/cuda/spalding.cu\
+	wall_models/bcknd/device/cuda/reichardt.cu\
 	wall_models/bcknd/device/cuda/cai_sagaut_model_ii.cu\
 	wall_models/bcknd/device/cuda/rough_log_law.cu\
 	wall_models/bcknd/device/cuda/most.cu\
@@ -787,6 +810,7 @@ libneko_la_SOURCES += \
 	wall_models/bcknd/device/opencl/wall_model.c\
 	wall_models/bcknd/device/opencl/rough_log_law.c\
 	wall_models/bcknd/device/opencl/spalding.c\
+	wall_models/bcknd/device/opencl/reichardt.c\
 	wall_models/bcknd/device/opencl/richardson.c\
 	wall_models/bcknd/device/opencl/most.c\
 	lpt/bcknd/device/opencl/lpt_periodic_bc.c\
@@ -866,6 +890,7 @@ METAL_OBJS = \
 	wall_models/bcknd/device/metal/wall_model.lo\
 	wall_models/bcknd/device/metal/rough_log_law.lo\
 	wall_models/bcknd/device/metal/spalding.lo\
+	wall_models/bcknd/device/metal/reichardt.lo\
 	wall_models/bcknd/device/metal/richardson.lo\
 	wall_models/bcknd/device/metal/most.lo\
 	lpt/bcknd/device/metal/lpt_periodic_bc.lo\
@@ -931,6 +956,7 @@ dist_noinst_DATA = \
 	wall_models/bcknd/device/metal/wall_model.m\
 	wall_models/bcknd/device/metal/rough_log_law.m\
 	wall_models/bcknd/device/metal/spalding.m\
+	wall_models/bcknd/device/metal/reichardt.m\
 	wall_models/bcknd/device/metal/richardson.m\
 	wall_models/bcknd/device/metal/most.m\
 	lpt/bcknd/device/metal/lpt_periodic_bc.m\
@@ -993,6 +1019,7 @@ METAL_KERNELS = \
 	wall_models/bcknd/device/metal/wall_model_kernel.metal\
 	wall_models/bcknd/device/metal/rough_log_law_kernel.metal\
 	wall_models/bcknd/device/metal/spalding_kernel.metal\
+	wall_models/bcknd/device/metal/reichardt_kernel.metal\
 	wall_models/bcknd/device/metal/richardson_kernel.metal\
 	wall_models/bcknd/device/metal/most_kernel.metal\
 	lpt/bcknd/device/metal/lpt_periodic_bc_kernel.metal\
@@ -1143,6 +1170,8 @@ EXTRA_DIST = \
 	math/bcknd/device/cuda/ax_helm_compr_kernel.h\
 	math/bcknd/device/cuda/ax_helm_svv_one_sided_kernel.h\
 	math/bcknd/device/cuda/ax_helm_svv_one_sided_full_kernel.h\
+	math/bcknd/device/cuda/ax_helm_svv_factorized_kernel.h\
+	math/bcknd/device/cuda/ax_helm_svv_factorized_full_kernel.h\
 	math/bcknd/device/cuda/ax_helm_full_kernel.h\
 	math/bcknd/device/cuda/dmma_kernel.h\
 	math/bcknd/device/cuda/dmma_tma_kernel.h\
@@ -1162,6 +1191,8 @@ EXTRA_DIST = \
 	sem/bcknd/device/cuda/coef_kernel.h\
 	lpt/bcknd/device/cuda/lpt_periodic_bc_kernel.h\
 	lpt/bcknd/device/cuda/lpt_wall_collision_kernel.h\
+	lpt/bcknd/device/cuda/lpt_flat_wall_collision_kernel.h\
+	lpt/bcknd/device/lpt_wall_intersect.h\
 	les/bcknd/device/cuda/sigma_nut_kernel.h\
 	les/bcknd/device/cuda/vreman_nut_kernel.h\
 	les/bcknd/device/cuda/smagorinsky_nut_kernel.h\
@@ -1170,6 +1201,7 @@ EXTRA_DIST = \
 	les/bcknd/device/cuda/deardorff_nut_kernel.h\
 	wall_models/bcknd/device/cuda/wall_model_kernel.h\
 	wall_models/bcknd/device/cuda/spalding_kernel.h\
+	wall_models/bcknd/device/cuda/reichardt_kernel.h\
 	wall_models/bcknd/device/cuda/cai_sagaut_model_ii_kernel.h\
 	wall_models/bcknd/device/cuda/rough_log_law_kernel.h\
     ale/bcknd/device/hip/ale_kinematics_kernel.h\
@@ -1206,6 +1238,8 @@ EXTRA_DIST = \
 	math/bcknd/device/hip/ax_helm_compr_kernel.h\
 	math/bcknd/device/hip/ax_helm_svv_one_sided_kernel.h\
 	math/bcknd/device/hip/ax_helm_svv_one_sided_full_kernel.h\
+	math/bcknd/device/hip/ax_helm_svv_factorized_kernel.h\
+	math/bcknd/device/hip/ax_helm_svv_factorized_full_kernel.h\
 	math/bcknd/device/hip/ax_helm_full_kernel.h\
 	math/bcknd/device/hip/mfma_kernel.h\
 	math/bcknd/device/hip/elem_block.h\
@@ -1235,6 +1269,7 @@ EXTRA_DIST = \
 	sem/bcknd/device/hip/coef_kernel.h\
 	lpt/bcknd/device/hip/lpt_periodic_bc_kernel.h\
 	lpt/bcknd/device/hip/lpt_wall_collision_kernel.h\
+	lpt/bcknd/device/hip/lpt_flat_wall_collision_kernel.h\
 	les/bcknd/device/hip/sigma_nut_kernel.h\
 	les/bcknd/device/hip/vreman_nut_kernel.h\
 	les/bcknd/device/hip/smagorinsky_nut_kernel.h\
@@ -1243,6 +1278,7 @@ EXTRA_DIST = \
 	les/bcknd/device/hip/deardorff_nut_kernel.h\
 	wall_models/bcknd/device/hip/wall_model_kernel.h\
 	wall_models/bcknd/device/hip/spalding_kernel.h\
+	wall_models/bcknd/device/hip/reichardt_kernel.h\
 	wall_models/bcknd/device/hip/cai_sagaut_model_ii_kernel.h\
 	wall_models/bcknd/device/hip/rough_log_law_kernel.h\
 	wall_models/bcknd/device/hip/most_kernel.h\
@@ -1299,6 +1335,7 @@ EXTRA_DIST = \
 	wall_models/bcknd/device/opencl/wall_model_kernel.cl\
 	wall_models/bcknd/device/opencl/rough_log_law_kernel.cl\
 	wall_models/bcknd/device/opencl/spalding_kernel.cl\
+	wall_models/bcknd/device/opencl/reichardt_kernel.cl\
 	wall_models/bcknd/device/opencl/richardson_kernel.cl\
 	wall_models/bcknd/device/opencl/most_kernel.cl\
 	lpt/bcknd/device/opencl/lpt_periodic_bc_kernel.cl\
@@ -1370,6 +1407,7 @@ EXTRA_DIST = \
 	wall_models/bcknd/device/metal/wall_model_kernel.metal\
 	wall_models/bcknd/device/metal/rough_log_law_kernel.metal\
 	wall_models/bcknd/device/metal/spalding_kernel.metal\
+	wall_models/bcknd/device/metal/reichardt_kernel.metal\
 	wall_models/bcknd/device/metal/richardson_kernel.metal\
 	wall_models/bcknd/device/metal/most_kernel.metal\
 	lpt/bcknd/device/metal/lpt_periodic_bc_kernel.metal\

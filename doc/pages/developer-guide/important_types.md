@@ -30,6 +30,9 @@ implemented as subroutines.
 - `math.f90`: Basic math operations on raw arrays.
 - `device_math.F90`: Basic math operations on device arrays.
 - `field_math.f90`: Basic math operations on [field_t](#field::field_t).
+- `mathops.f90`, `device_mathops.F90` and `field_mathops.f90`: Fused
+  operations on the components of vector quantities, for raw arrays, device
+  arrays and [field_t](#field::field_t), respectively.
 - `vector_math.f90` and `matrix_math.f90`: Basic math operations on
   [vector_t](#vector::vector_t) and [matrix_t](#matrix::matrix_t).
 - `operators.f90`: Various explicit operators, including derivatives, etc.
@@ -80,7 +83,7 @@ data type, with the suffix indicating the payload: `i4` for 32-bit integers,
 
 - [case_t](#case::case_t): An abstraction for the simulation case. Stores the
   fluid and scalar solver as components, handles IO via
-  [sampler_t](#sampler::sampler_t).
+  [output_controller_t](#output_controller::output_controller_t).
 - [fluid_scheme_incompressible_t](#fluid_scheme_incompressible::fluid_scheme_incompressible_t):
   incompressible Navier-Stokes solvers.
 - [fluid_scheme_compressible_t](#fluid_scheme_compressible::fluid_scheme_compressible_t):
@@ -113,7 +116,7 @@ and all have their name starting with `neko_`.
 - [simcomp_executor_t](#simcomp_executor::simcomp_executor_t): Driver for
   simulation components. The object is called `neko_simcomps`.
 - [log_t](#logger::log_t): Used to write to the simulation log.
-- [user_access_t](#user_access_singleton::usr_access_t): Used to access the
+- [user_access_t](#user_access_singleton::user_access_t): Used to access the
   internals of the [case_t](#case::case_t) object from within the user file.
 
 ## Linear algebra {#important_types_linear-algebra}
