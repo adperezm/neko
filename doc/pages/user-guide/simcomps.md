@@ -337,6 +337,8 @@ Optional arguments:
     "padding": 1e-3
   }
   ~~~~~~~~~~~~~~~
+  Setting `check_after_rst` to `false` there skips the check that
+  interpolates the coordinates back after each point search.
 
 It is also possible to set a `start_time` before which the probes will not be
 executed (same behavior as the statistics).

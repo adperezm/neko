@@ -105,7 +105,8 @@ The following types of conditions are available for the scalar:
   ```
 * `overset_interface`. Retrieves scalar Dirichlet data from another concurrent
   Neko simulation on an overlapping domain. It accepts `name`, `order`,
-  `relaxation`, `interpolation.tolerance`, `interpolation.padding`, and `log`
+  `relaxation`, `interpolation.tolerance`, `interpolation.padding`,
+  `interpolation.check_after_rst`, and `log`
   with the same meanings and defaults as the
   [fluid overset interface](@ref case-file_overset-interface). The first IEXT
   update of each physical timestep is unrelaxed; relaxation is applied only if

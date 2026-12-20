@@ -39,7 +39,7 @@ module global_interpolation
   use stack, only : stack_i4_t
   use dofmap, only : dofmap_t
   use logger, only : neko_log, LOG_SIZE
-  use json_utils, only : json_get_or_lookup_or_default
+  use json_utils, only : json_get_or_lookup_or_default, json_get_or_default
   use json_module, only : json_file
   use utils, only : neko_error
   use local_interpolation, only : local_interpolator_t
@@ -81,6 +81,8 @@ module global_interpolation
      real(kind=dp) :: tolerance = GLOB_INTERP_TOL
      !> Padding of the bounding boxes.
      real(kind=dp) :: padding = GLOB_INTERP_PAD
+     !> Interpolate the coordinates back after each point search.
+     logical :: check_after_rst = .true.
   end type global_interpolation_settings_t
 
   !> Implements global interpolation for arbitrary points in the domain.
@@ -136,6 +138,8 @@ module global_interpolation
      real(kind=dp) :: tolerance = GLOB_INTERP_TOL
      !> Padding
      real(kind=dp) :: padding = GLOB_INTERP_PAD
+     !> Interpolate the coordinates back after each point search.
+     logical :: check_after_rst = .true.
 
      !> Mapping of points to ranks.
      !> n_points_pe(pe_rank) = n_points I have at this rank
@@ -236,14 +240,17 @@ contains
     type(MPI_COMM), intent(in), optional :: comm
 
     real(kind=dp) :: tol, pad
+    logical :: check_after_rst
 
     call json_get_or_lookup_or_default(params_subdict, 'tolerance', &
          tol, GLOB_INTERP_TOL)
     call json_get_or_lookup_or_default(params_subdict, 'padding', &
          pad, GLOB_INTERP_PAD)
+    call json_get_or_default(params_subdict, 'check_after_rst', &
+         check_after_rst, .true.)
 
     call this%init_xyz(x, y, z, gdim, nelv, Xh, comm = comm, tol = tol, &
-         pad = pad)
+         pad = pad, check_after_rst = check_after_rst)
 
   end subroutine global_interpolation_init_json_xyz
 
@@ -263,13 +270,17 @@ contains
     type(mask_t), intent(in), optional :: mask
 
     real(kind=dp) :: tol, pad
+    logical :: check_after_rst
 
     call json_get_or_lookup_or_default(params_subdict, 'tolerance', &
          tol, GLOB_INTERP_TOL)
     call json_get_or_lookup_or_default(params_subdict, 'padding', &
          pad, GLOB_INTERP_PAD)
+    call json_get_or_default(params_subdict, 'check_after_rst', &
+         check_after_rst, .true.)
 
-    call this%init_dof(dof, comm = comm, tol = tol, pad = pad, mask = mask)
+    call this%init_dof(dof, comm = comm, tol = tol, pad = pad, mask = mask, &
+         check_after_rst = check_after_rst)
 
   end subroutine global_interpolation_init_json_dof
 
@@ -279,13 +290,16 @@ contains
   !! @param pad Padding of the bounding boxes.
   !! @param mask Mask that indicates which portions of the domain to include
   !! instead of tol and pad.
-  subroutine global_interpolation_init_dof(this, dof, comm, tol, pad, mask)
+  !! @param check_after_rst Interpolate the coordinates back after each search.
+  subroutine global_interpolation_init_dof(this, dof, comm, tol, pad, mask, &
+       check_after_rst)
     class(global_interpolation_t), target, intent(inout) :: this
     type(dofmap_t) :: dof
     type(MPI_COMM), optional, intent(in) :: comm
     real(kind=dp), optional :: tol
     real(kind=dp), optional :: pad
     type(mask_t), intent(in), optional :: mask
+    logical, intent(in), optional :: check_after_rst
 
     integer :: temp_nelv
 
@@ -297,7 +311,7 @@ contains
     if (.not. present(mask)) then
        call this%init_xyz(dof%x%x(:,1,1,1), dof%y%x(:,1,1,1), dof%z%x(:,1,1,1), &
             dof%msh%gdim, dof%msh%nelv, dof%Xh, comm = comm, &
-            tol = tol, pad = pad)
+            tol = tol, pad = pad, check_after_rst = check_after_rst)
     else
 
        ! Verify that the mask size is compatible with the dofmap
@@ -309,7 +323,8 @@ contains
        ! Initialize with the masked coordinates
        call this%init_xyz(dof%x%x(mask%get(),1,1,1), dof%y%x(mask%get(),1,1,1), &
             dof%z%x(mask%get(),1,1,1), dof%msh%gdim, temp_nelv, dof%Xh, &
-            comm = comm, tol = tol, pad = pad)
+            comm = comm, tol = tol, pad = pad, &
+            check_after_rst = check_after_rst)
        ! Initialize a helper field with the size of the mask, after
        ! init_xyz since that frees the object
        call this%masked_field%init(mask%size())
@@ -327,8 +342,9 @@ contains
   !! @param Xh Space on which to interpolate.
   !! @param tol Tolerance for Newton iterations.
   !! @param pad Padding of the bounding boxes.
+  !! @param check_after_rst Interpolate the coordinates back after each search.
   subroutine global_interpolation_init_xyz(this, x, y, z, gdim, nelv, Xh, &
-       comm, tol, pad)
+       comm, tol, pad, check_after_rst)
     class(global_interpolation_t), target, intent(inout) :: this
     real(kind=rp), intent(in) :: x(:)
     real(kind=rp), intent(in) :: y(:)
@@ -339,6 +355,7 @@ contains
     type(MPI_COMM), intent(in), optional :: comm
     real(kind=dp), intent(in), optional :: tol
     real(kind=dp), intent(in), optional :: pad
+    logical, intent(in), optional :: check_after_rst
 
     integer :: lx, ly, lz, ierr, i, n
     character(len=8000) :: log_buf
@@ -365,6 +382,9 @@ contains
 
     this%tolerance = GLOB_INTERP_TOL
     if (present(tol)) this%tolerance = tol
+
+    this%check_after_rst = .true.
+    if (present(check_after_rst)) this%check_after_rst = check_after_rst
 
     write(log_buf, '(A,E15.7)') &
          'Tolerance: ', this%tolerance
@@ -997,7 +1017,9 @@ contains
             this%n_points_local, HOST_TO_DEVICE, sync = .true.)
     end if
 
-    call this%check_points(this%x%x, this%y%x, this%z%x)
+    if (this%check_after_rst) then
+       call this%check_points(this%x%x, this%y%x, this%z%x)
+    end if
 
     !Free stuff
     call send_pe%free()

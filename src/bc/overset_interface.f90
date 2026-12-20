@@ -193,6 +193,8 @@ contains
     call json_get(json, "field_name", field_name)
     call json_get_or_default(json, "interpolation.tolerance", tol, -1.0_rp)
     call json_get_or_default(json, "interpolation.padding", pad, -1.0_rp)
+    call json_get_or_default(json, "interpolation.check_after_rst", &
+         this%interpolation_settings%check_after_rst, .true.)
     call json_get_or_default(json, "order", this%iextm_order, 1)
     if (this%iextm_order .lt. 1 .or. this%iextm_order .gt. 3) then
        call neko_error("The order of the IEXTm time scheme must be 1 to 3.")
@@ -700,7 +702,8 @@ contains
          comm = NEKO_GLOBAL_COMM, &
          tol = this%interpolation_settings%tolerance, &
          pad = this%interpolation_settings%padding, &
-         mask = this%domain_element_mask)
+         mask = this%domain_element_mask, &
+         check_after_rst = this%interpolation_settings%check_after_rst)
 
     call this%interface_interpolator%find_points(this%x_interface_dof%x, &
          this%y_interface_dof%x, this%z_interface_dof%x, &

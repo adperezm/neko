@@ -61,14 +61,15 @@ The `global_interpolation_t` type encapsulates the functionality for global inte
 #### Configuration
 - `tol`: Tolerance for Newton iterations to find `rst` coordinates.
 - `padding`: Padding for bounding boxes used in element and process finding.
+- `check_after_rst`: Interpolate the coordinates back after each point search and report the points that miss the tolerance. On by default.
 
 ---
 
 ### Methods
 
 #### Initialization
-- `init_xyz(x, y, z, gdim, nelv, Xh, comm, tol, pad)`: Initializes the global interpolation object using coordinates and mesh information.
-- `init_dof(dofmap, comm, tol, pad)`: Initializes the object using a `dofmap_t` instance.
+- `init_xyz(x, y, z, gdim, nelv, Xh, comm, tol, pad, check_after_rst)`: Initializes the global interpolation object using coordinates and mesh information.
+- `init_dof(dofmap, comm, tol, pad, mask, check_after_rst)`: Initializes the object using a `dofmap_t` instance.
 - `init_json_xyz(x, y, z, gdim, nelv, Xh, params_subdict, comm)`: Initializes the global interpolation object using coordinates and mesh information, and a JSON subdict for parameters.
 - `init_json_dof(dofmap, params_subdict, comm, mask)`: Initializes the object using a `dofmap_t` instance, a JSON subdict for parameters, and an optional mask.
 

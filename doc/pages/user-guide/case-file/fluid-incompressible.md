@@ -554,6 +554,7 @@ A more detailed description of each boundary condition is provided below.
   | `relaxation` | Under-relaxation factor for subsequent Schwarz corrections within the same timestep. | Real in \f$(0,1]\f$. | `1.0` |
   | `interpolation.tolerance` | Tolerance used by the global point search. | Positive real. | `NEKO_EPS*1e3` |
   | `interpolation.padding` | Padding used by the global point search. | Positive real. | `1e-2` |
+  | `interpolation.check_after_rst` | Interpolate the coordinates back after each point search and report the points that miss the tolerance. | `true` or `false`. | `true` |
   | `log` | Log the interface RMSE between the current receiver trace and newly interpolated donor data. | `true` or `false`. | `false` |
 
   Pressure coupling is supported and uses the scalar overset implementation.
